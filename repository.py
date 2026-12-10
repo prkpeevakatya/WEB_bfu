@@ -1,8 +1,9 @@
-from werkzeug.exceptions import Conflict
+from werkzeug.exceptions import Conflict, Forbidden
 
 
 class FilmRepository:
-    def __init__(self, db):
+    def __init__(self, db, owner_id=None):
+        self.owner_id = owner_id
         self.db = db
 
     def all(self):
@@ -15,8 +16,8 @@ class FilmRepository:
     def create(self, data):
         with self.db:
             row = self.db.execute(
-                "INSERT INTO films(title, director, seats) VALUES (:title, :director, :seats) RETURNING *",
-                data,
+                "INSERT INTO films(title, director, seats, owner_id) VALUES (:title, :director, :seats, :owner_id) RETURNING *",
+                {**data, "owner_id": self.owner_id},
             ).fetchone()
         return dict(row)
 
@@ -37,6 +38,9 @@ class FilmRepository:
 
     def check_capacity(self, number, capacity):
         self.db.execute("BEGIN IMMEDIATE")
+        film = self.db.execute("SELECT owner_id FROM films WHERE id=?", (number,)).fetchone()
+        if film is not None and film["owner_id"] != self.owner_id:
+            raise Forbidden("Изменить показ может только его организатор")
         count = self.db.execute("SELECT count(*) FROM bookings WHERE film_id=?", (number,)).fetchone()[0]
         if count > capacity:
             raise Conflict("На показ уже забронированы места")

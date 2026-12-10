@@ -37,6 +37,14 @@ class ApiTest(unittest.TestCase):
         with app.app_context():
             migrate()
         self.client = app.test_client()
+        self.owner = self.account("organizer")
+        self.client.environ_base["HTTP_AUTHORIZATION"] = self.owner["Authorization"]
+
+    def account(self, name):
+        data = {"username": name, "password": "test-password"}
+        self.assertEqual(self.client.post("/register", json=data).status_code, 201)
+        token = self.client.post("/login", json=data).json["token"]
+        return {"Authorization": "Bearer " + token}
 
     def test_crud(self):
         result = self.client.post("/films", json=FILM)
@@ -53,3 +61,42 @@ class ApiTest(unittest.TestCase):
         self.assertEqual(result.status_code, 422)
         self.assertEqual(result.json["status"], 422)
         self.assertEqual(self.client.get("/films").json, [])
+
+    def test_owner_and_session(self):
+        url = self.client.post("/films", json=FILM).headers["Location"]
+        stranger = self.account("visitor")
+        self.assertEqual(self.client.put(url, json=FILM, headers=stranger).status_code, 403)
+        self.assertEqual(self.client.delete(url, headers=stranger).status_code, 403)
+        self.assertEqual(self.client.get("/me", headers=stranger).json["username"], "visitor")
+        self.assertEqual(self.client.post("/logout", headers=stranger).status_code, 204)
+        self.assertEqual(self.client.get("/me", headers=stranger).status_code, 401)
+
+    def test_last_seat(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Barrier
+
+        url = self.client.post("/films", json={**FILM, "seats": 1}).headers["Location"]
+        viewers = [self.account("first"), self.account("second")]
+        barrier = Barrier(2)
+
+        def reserve(headers):
+            with app.test_client() as client:
+                barrier.wait(timeout=5)
+                return client.post(url + "/bookings", headers=headers).status_code
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            codes = list(pool.map(reserve, viewers))
+        self.assertEqual(sorted(codes), [201, 409])
+        winner, other = viewers[codes.index(201)], viewers[codes.index(409)]
+        booking = self.client.get("/me/bookings", headers=winner).json[0]
+        self.assertEqual(booking["title"], FILM["title"])
+        path = f"/me/bookings/{booking['id']}"
+        self.assertEqual(self.client.delete(path, headers=other).status_code, 404)
+        self.assertEqual(self.client.delete(url).status_code, 409)
+        self.assertEqual(self.client.delete(path, headers=winner).status_code, 204)
+        self.assertEqual(self.client.post(url + "/bookings", headers=other).status_code, 201)
+
+    def test_cors(self):
+        for origin, expected in [("https://localhost:18443", True), ("https://example.org", False)]:
+            reply = self.client.options("/films", headers={"Origin": origin})
+            self.assertEqual(reply.headers.get("Access-Control-Allow-Origin") == origin, expected)

@@ -1,6 +1,8 @@
 from flask import Flask, request, send_from_directory
 
-from auth import auth
+import os
+
+from auth import auth, current_user
 from bookings import bookings
 from database import configure, get_db
 from repository import FilmRepository
@@ -12,8 +14,9 @@ app.register_blueprint(auth)
 app.register_blueprint(bookings)
 
 
-def service():
-    return FilmService(FilmRepository(get_db()))
+def service(write=False):
+    owner_id = current_user()["id"] if write else None
+    return FilmService(FilmRepository(get_db(), owner_id))
 
 
 @app.get("/")
@@ -38,18 +41,18 @@ def detail(number):
 
 @app.post("/films")
 def create():
-    film = service().create(request.get_json())
+    film = service(write=True).create(request.get_json())
     return film, 201, {"Location": f"/films/{film['id']}"}
 
 
 @app.put("/films/<int:number>")
 def update(number):
-    return service().update(number, request.get_json())
+    return service(write=True).update(number, request.get_json())
 
 
 @app.delete("/films/<int:number>")
 def remove(number):
-    service().delete(number)
+    service(write=True).delete(number)
     return "", 204
 
 
@@ -69,3 +72,14 @@ def http_error(error):
 def server_error(error):
     app.logger.exception("Ошибка обработки запроса")
     return {"error": "Внутренняя ошибка сервера", "status": 500}, 500
+
+
+@app.after_request
+def cors(response):
+    origin = request.headers.get("Origin")
+    response.vary.add("Origin")
+    if origin == os.getenv("CORS_ORIGIN", "https://localhost:18443"):
+        response.headers["Access-Control-Allow-Origin"] = origin
+        response.headers["Access-Control-Allow-Headers"] = "Content-Type, Authorization"
+        response.headers["Access-Control-Allow-Methods"] = "GET, POST, PUT, DELETE, OPTIONS"
+    return response

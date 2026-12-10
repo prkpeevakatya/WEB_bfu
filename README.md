@@ -14,3 +14,6 @@ Docker собирает образ по Dockerfile, Compose запускает �
 
 ## ЛР 4. Слои и SQLite
 HTTP-обработчики находятся в app.py, правила в service.py и validation.py, запросы в repository.py. Обработчик передаёт репозиторий в конструктор сервиса. Переменная DATABASE задаёт путь к SQLite. Именованный том cinema сохраняет каталог между перезапусками. При старте применяются новые SQL-файлы из migrations.
+
+## ЛР 5. Автоматические тесты
+`docker compose exec api sh -c "DATABASE=/tmp/test-bootstrap.sqlite python -m coverage run --source=. -m unittest -v && python -m coverage report -m"`. Мок проверяет, попадают ли ошибочные данные в репозиторий. Интеграционный тест выполняет весь CRUD через HTTP-клиент Flask и отдельную временную БД.

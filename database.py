@@ -30,19 +30,23 @@ def configure(app):
             db.close()
 
     with app.app_context():
-        db = get_db()
-        with db:
-            db.execute("BEGIN IMMEDIATE")
-            db.execute("CREATE TABLE IF NOT EXISTS migrations (name TEXT PRIMARY KEY)")
-            for path in sorted(MIGRATIONS.glob("*.sql")):
-                if db.execute("SELECT 1 FROM migrations WHERE name = ?", (path.name,)).fetchone():
-                    continue
-                statement = ""
-                for line in path.read_text(encoding="utf-8").splitlines(True):
-                    statement += line
-                    if sqlite3.complete_statement(statement):
-                        db.execute(statement)
-                        statement = ""
-                if statement.strip():
-                    raise ValueError(f"Незавершённый SQL в {path.name}")
-                db.execute("INSERT INTO migrations VALUES (?)", (path.name,))
+        migrate()
+
+
+def migrate():
+    db = get_db()
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        db.execute("CREATE TABLE IF NOT EXISTS migrations (name TEXT PRIMARY KEY)")
+        for path in sorted(MIGRATIONS.glob("*.sql")):
+            if db.execute("SELECT 1 FROM migrations WHERE name = ?", (path.name,)).fetchone():
+                continue
+            statement = ""
+            for line in path.read_text(encoding="utf-8").splitlines(True):
+                statement += line
+                if sqlite3.complete_statement(statement):
+                    db.execute(statement)
+                    statement = ""
+            if statement.strip():
+                raise ValueError(f"Незавершённый SQL в {path.name}")
+            db.execute("INSERT INTO migrations VALUES (?)", (path.name,))

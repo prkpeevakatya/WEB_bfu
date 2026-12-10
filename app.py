@@ -1,6 +1,15 @@
 from flask import Flask, request, send_from_directory
 
+from database import configure, get_db
+from repository import FilmRepository
+from service import FilmService
+
 app = Flask(__name__)
+configure(app)
+
+
+def service():
+    return FilmService(FilmRepository(get_db()))
 
 
 @app.get("/")
@@ -11,6 +20,34 @@ def index():
 @app.get("/openapi.json")
 def specification():
     return send_from_directory(app.root_path, "openapi.json")
+
+
+@app.get("/films")
+def catalog():
+    return FilmRepository(get_db()).all()
+
+
+@app.get("/films/<int:number>")
+def detail(number):
+    return service().get(number)
+
+
+@app.post("/films")
+def create():
+    film = service().create(request.get_json())
+    return film, 201, {"Location": f"/films/{film['id']}"}
+
+
+@app.put("/films/<int:number>")
+def update(number):
+    return service().update(number, request.get_json())
+
+
+@app.delete("/films/<int:number>")
+def remove(number):
+    service().delete(number)
+    return "", 204
+
 
 from werkzeug.exceptions import HTTPException
 
@@ -28,51 +65,3 @@ def http_error(error):
 def server_error(error):
     app.logger.exception("Ошибка обработки запроса")
     return {"error": "Внутренняя ошибка сервера", "status": 500}, 500
-
-from flask import abort
-from validation import validate_film
-
-
-def read_film():
-    return validate_film(request.get_json())
-
-
-from itertools import count
-
-films = {}
-numbers = count(1)
-
-
-@app.get("/films")
-def catalog():
-    return list(films.values())
-
-
-@app.get("/films/<int:number>")
-def detail(number):
-    if number not in films:
-        abort(404, "Фильм не найден")
-    return films[number]
-
-
-@app.post("/films")
-def create():
-    data = read_film()
-    number = next(numbers)
-    films[number] = {"id": number, **data}
-    return films[number], 201, {"Location": f"/films/{number}"}
-
-
-@app.put("/films/<int:number>")
-def update(number):
-    if number not in films:
-        abort(404, "Фильм не найден")
-    films[number] = {"id": number, **read_film()}
-    return films[number]
-
-
-@app.delete("/films/<int:number>")
-def remove(number):
-    if films.pop(number, None) is None:
-        abort(404, "Фильм не найден")
-    return "", 204

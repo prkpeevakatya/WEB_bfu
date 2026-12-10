@@ -1,3 +1,6 @@
+from werkzeug.exceptions import Conflict
+
+
 class FilmRepository:
     def __init__(self, db):
         self.db = db
@@ -19,6 +22,7 @@ class FilmRepository:
 
     def update(self, number, data):
         with self.db:
+            self.check_capacity(number, data["seats"])
             row = self.db.execute(
                 "UPDATE films SET title=:title, director=:director, seats=:seats WHERE id=:id RETURNING *",
                 {**data, "id": number},
@@ -27,5 +31,12 @@ class FilmRepository:
 
     def delete(self, number):
         with self.db:
+            self.check_capacity(number, 0)
             result = self.db.execute("DELETE FROM films WHERE id = ?", (number,))
         return result.rowcount == 1
+
+    def check_capacity(self, number, capacity):
+        self.db.execute("BEGIN IMMEDIATE")
+        count = self.db.execute("SELECT count(*) FROM bookings WHERE film_id=?", (number,)).fetchone()[0]
+        if count > capacity:
+            raise Conflict("На показ уже забронированы места")

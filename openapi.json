@@ -319,6 +319,71 @@
           }
         ]
       }
+    },
+    "/films/{number}/bookings": {
+      "parameters": [
+        {
+          "name": "number",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "integer"
+          }
+        }
+      ],
+      "post": {
+        "summary": "Забронировать место",
+        "responses": {
+          "201": {
+            "description": "Забронировать место"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/me/bookings": {
+      "get": {
+        "summary": "Мои брони",
+        "responses": {
+          "200": {
+            "description": "Мои брони"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/me/bookings/{number}": {
+      "parameters": [
+        {
+          "name": "number",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "integer"
+          }
+        }
+      ],
+      "delete": {
+        "summary": "Отменить свою бронь",
+        "responses": {
+          "204": {
+            "description": "Отменить свою бронь"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
     }
   },
   "components": {

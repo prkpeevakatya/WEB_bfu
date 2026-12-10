@@ -17,3 +17,6 @@ HTTP-обработчики находятся в app.py, правила в serv
 
 ## ЛР 5. Автоматические тесты
 `docker compose exec api sh -c "DATABASE=/tmp/test-bootstrap.sqlite python -m coverage run --source=. -m unittest -v && python -m coverage report -m"`. Мок проверяет, попадают ли ошибочные данные в репозиторий. Интеграционный тест выполняет весь CRUD через HTTP-клиент Flask и отдельную временную БД.
+
+## ЛР 6. Аккаунт зрителя
+`POST /register` и `POST /login` принимают JSON с username и password. Сервер хранит хеш пароля. При входе выдаётся случайный токен на час, его хеш связан в БД с пользователем. Для `GET /me` и `POST /logout` передайте `Authorization: Bearer <токен>`. Миграция 002 добавляет таблицы к существующему каталогу.

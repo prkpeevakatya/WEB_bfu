@@ -1,11 +1,13 @@
 from flask import Flask, request, send_from_directory
 
+from auth import auth
 from database import configure, get_db
 from repository import FilmRepository
 from service import FilmService
 
 app = Flask(__name__)
 configure(app)
+app.register_blueprint(auth)
 
 
 def service():

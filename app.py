@@ -12,10 +12,29 @@ def index():
 def specification():
     return send_from_directory(app.root_path, "openapi.json")
 
+from werkzeug.exceptions import HTTPException
+
+
+@app.errorhandler(HTTPException)
+def http_error(error):
+    app.logger.warning("%s %s: %s", request.method, request.path, error.code)
+    response = error.get_response()
+    response.data = app.json.dumps({"error": error.description, "status": error.code})
+    response.content_type = "application/json"
+    return response
+
+
+@app.errorhandler(Exception)
+def server_error(error):
+    app.logger.exception("Ошибка обработки запроса")
+    return {"error": "Внутренняя ошибка сервера", "status": 500}, 500
+
+from flask import abort
+from validation import validate_film
+
 
 def read_film():
-    data = request.get_json()
-    return {key: data[key] for key in ('title', 'director', 'seats')}
+    return validate_film(request.get_json())
 
 
 from itertools import count
@@ -32,7 +51,7 @@ def catalog():
 @app.get("/films/<int:number>")
 def detail(number):
     if number not in films:
-        return {"error": "Фильм не найден"}, 404
+        abort(404, "Фильм не найден")
     return films[number]
 
 
@@ -47,7 +66,7 @@ def create():
 @app.put("/films/<int:number>")
 def update(number):
     if number not in films:
-        return {"error": "Фильм не найден"}, 404
+        abort(404, "Фильм не найден")
     films[number] = {"id": number, **read_film()}
     return films[number]
 
@@ -55,5 +74,5 @@ def update(number):
 @app.delete("/films/<int:number>")
 def remove(number):
     if films.pop(number, None) is None:
-        return {"error": "Фильм не найден"}, 404
+        abort(404, "Фильм не найден")
     return "", 204

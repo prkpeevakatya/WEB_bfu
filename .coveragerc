@@ -1,7 +1,0 @@
-[run]
-source = .
-omit =
-    test_*.py
-    demo.py
-    query_plan.py
-    .venv/*

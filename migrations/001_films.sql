@@ -1,6 +1,0 @@
-CREATE TABLE films (
-    id INTEGER PRIMARY KEY,
-    title TEXT NOT NULL,
-    director TEXT NOT NULL,
-    seats INTEGER NOT NULL CHECK(seats BETWEEN 1 AND 100)
-);

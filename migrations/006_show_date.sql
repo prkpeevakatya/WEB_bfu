@@ -1,1 +1,0 @@
-ALTER TABLE films ADD COLUMN show_date TEXT;

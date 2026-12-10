@@ -1,5 +1,6 @@
 """Демонстрация API киноклуба. Запускается в контейнере api или локально."""
 import argparse
+import os
 import json
 import secrets
 from urllib.error import HTTPError
@@ -33,17 +34,28 @@ def main():
     call("POST", "/register", 201, profile)
     token = call("POST", "/login", 200, profile)["token"]
     call("GET", "/me", 200)
-    film = {"title": "Солярис", "director": "Андрей Тарковский", "seats": 1}
+    film = {"title": "Солярис", "director": "Андрей Тарковский", "seats": 1, "show_date": "2099-05-01"}
+    if not os.getenv("CINEMA_ORGANIZER_TOKEN"):
+        call("POST", "/films", 403, film)
+        call("GET", "/suggestions", 200)
+        call("POST", "/logout", 204)
+        call("GET", "/me", 401)
+        return
+    viewer_token = token
+    token = os.environ["CINEMA_ORGANIZER_TOKEN"]
     call("POST", "/films", 422, {**film, "seats": 0})
     number = call("POST", "/films", 201, film)["id"]
     path = f"/films/{number}"
     call("GET", path, 200)
     call("PUT", path, 200, film)
+    token = viewer_token
     booking = call("POST", path + "/bookings", 201)
     call("POST", path + "/bookings", 409)
     call("GET", "/me/bookings", 200)
     call("DELETE", f"/me/bookings/{booking['id']}", 204)
+    token = os.environ["CINEMA_ORGANIZER_TOKEN"]
     call("DELETE", path, 204)
+    token = viewer_token
     call("GET", path, 404)
     call("POST", "/logout", 204)
     call("GET", "/me", 401)

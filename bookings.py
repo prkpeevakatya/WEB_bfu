@@ -1,15 +1,16 @@
 import sqlite3
 
 from flask import Blueprint
-from werkzeug.exceptions import Conflict, NotFound
+from werkzeug.exceptions import Conflict, Forbidden, NotFound
 
 from auth import current_user
 from database import get_db
+from validation import screening_finished
 
 bookings = Blueprint("bookings", __name__)
 
 MY_BOOKINGS = """
-    SELECT b.id, f.id AS film_id, f.title, f.director
+    SELECT b.id, f.id AS film_id, f.title, f.director, f.show_date, f.date_changed
     FROM bookings AS b JOIN films AS f ON f.id = b.film_id
     WHERE b.user_id = ? ORDER BY b.id DESC
 """
@@ -18,12 +19,16 @@ MY_BOOKINGS = """
 @bookings.post("/films/<int:number>/bookings")
 def reserve(number):
     user = current_user()
+    if user['is_organizer']:
+        raise Forbidden('Бронирование доступно только зрителям')
     db = get_db()
     with db:
         db.execute("BEGIN IMMEDIATE")
-        film = db.execute("SELECT seats FROM films WHERE id=?", (number,)).fetchone()
+        film = db.execute("SELECT seats, show_date FROM films WHERE id=?", (number,)).fetchone()
         if film is None:
             raise NotFound("Показ не найден")
+        if screening_finished(film["show_date"]):
+            raise Conflict("Показ завершён")
         count = db.execute("SELECT count(*) FROM bookings WHERE film_id=?", (number,)).fetchone()[0]
         if count >= film["seats"]:
             raise Conflict("Свободных мест нет")

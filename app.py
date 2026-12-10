@@ -2,6 +2,8 @@ from flask import Flask, request, send_from_directory
 
 import os
 
+from werkzeug.exceptions import Forbidden
+from suggestions import ideas
 from auth import auth, current_user
 from bookings import bookings
 from database import configure, get_db
@@ -10,12 +12,18 @@ from service import FilmService
 
 app = Flask(__name__)
 configure(app)
+app.register_blueprint(ideas)
 app.register_blueprint(auth)
 app.register_blueprint(bookings)
 
 
 def service(write=False):
-    owner_id = current_user()["id"] if write else None
+    owner_id = None
+    if write:
+        user = current_user()
+        if not user["is_organizer"]:
+            raise Forbidden("Управлять показами может только организатор")
+        owner_id = user["id"]
     return FilmService(FilmRepository(get_db(), owner_id))
 
 
@@ -48,6 +56,17 @@ def create():
 @app.put("/films/<int:number>")
 def update(number):
     return service(write=True).update(number, request.get_json())
+
+
+@app.get("/schedule-limit")
+def schedule_limit():
+    from validation import earliest_date
+    return {"minimum": earliest_date().isoformat()}, {"Cache-Control": "no-store"}
+
+
+@app.put("/films/<int:number>/date")
+def reschedule(number):
+    return service(write=True).reschedule(number, request.get_json())
 
 
 @app.delete("/films/<int:number>")

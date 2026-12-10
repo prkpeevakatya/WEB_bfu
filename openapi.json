@@ -29,13 +29,27 @@
                       },
                       "seats": {
                         "type": "integer"
+                      },
+                      "show_date": {
+                        "type": "string",
+                        "format": "date",
+                        "nullable": true
+                      },
+                      "available": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "finished": {
+                        "type": "boolean",
+                        "description": "День показа прошёл по калининградскому времени"
                       }
                     },
                     "required": [
                       "id",
                       "title",
                       "director",
-                      "seats"
+                      "seats",
+                      "show_date"
                     ]
                   }
                 }
@@ -61,6 +75,11 @@
                   },
                   "seats": {
                     "type": "integer"
+                  },
+                  "show_date": {
+                    "type": "string",
+                    "format": "date",
+                    "nullable": true
                   }
                 },
                 "required": [
@@ -92,17 +111,26 @@
                     },
                     "seats": {
                       "type": "integer"
+                    },
+                    "show_date": {
+                      "type": "string",
+                      "format": "date",
+                      "nullable": true
                     }
                   },
                   "required": [
                     "id",
                     "title",
                     "director",
-                    "seats"
+                    "seats",
+                    "show_date"
                   ]
                 }
               }
             }
+          },
+          "403": {
+            "description": "Только организатор может добавить показ"
           }
         },
         "security": [
@@ -144,13 +172,19 @@
                     },
                     "seats": {
                       "type": "integer"
+                    },
+                    "show_date": {
+                      "type": "string",
+                      "format": "date",
+                      "nullable": true
                     }
                   },
                   "required": [
                     "id",
                     "title",
                     "director",
-                    "seats"
+                    "seats",
+                    "show_date"
                   ]
                 }
               }
@@ -175,6 +209,11 @@
                   },
                   "seats": {
                     "type": "integer"
+                  },
+                  "show_date": {
+                    "type": "string",
+                    "format": "date",
+                    "nullable": true
                   }
                 },
                 "required": [
@@ -206,13 +245,19 @@
                     },
                     "seats": {
                       "type": "integer"
+                    },
+                    "show_date": {
+                      "type": "string",
+                      "format": "date",
+                      "nullable": true
                     }
                   },
                   "required": [
                     "id",
                     "title",
                     "director",
-                    "seats"
+                    "seats",
+                    "show_date"
                   ]
                 }
               }
@@ -351,6 +396,12 @@
         "responses": {
           "201": {
             "description": "Забронировать место"
+          },
+          "403": {
+            "description": "Организатор не может бронировать билеты"
+          },
+          "409": {
+            "description": "Показ завершён, мест нет или у зрителя уже есть бронь"
           }
         },
         "security": [
@@ -398,6 +449,161 @@
             "bearer": []
           }
         ]
+      }
+    },
+    "/suggestions": {
+      "get": {
+        "summary": "Предложения и число голосов",
+        "responses": {
+          "200": {
+            "description": "Предложения и число голосов"
+          }
+        }
+      },
+      "post": {
+        "summary": "Предложить фильм",
+        "responses": {
+          "201": {
+            "description": "Предложить фильм"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "title"
+                ],
+                "properties": {
+                  "title": {
+                    "type": "string",
+                    "maxLength": 160
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/suggestions/{number}/vote": {
+      "parameters": [
+        {
+          "name": "number",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "integer"
+          }
+        }
+      ],
+      "post": {
+        "summary": "Проголосовать за чужое предложение",
+        "responses": {
+          "204": {
+            "description": "Проголосовать за чужое предложение"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/films/{number}/date": {
+      "parameters": [
+        {
+          "name": "number",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "integer"
+          }
+        }
+      ],
+      "put": {
+        "summary": "Изменить дату показа (минимум за сутки до начала дня по Калининграду)",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "show_date"
+                ],
+                "properties": {
+                  "show_date": {
+                    "type": "string",
+                    "format": "date"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Показ обновлён"
+          },
+          "422": {
+            "description": "Недопустимая дата"
+          }
+        }
+      }
+    },
+    "/schedule-limit": {
+      "get": {
+        "summary": "Первая доступная дата показа",
+        "responses": {
+          "200": {
+            "description": "Поле minimum содержит дату в формате YYYY-MM-DD"
+          }
+        }
+      }
+    },
+    "/suggestions/{number}": {
+      "parameters": [
+        {
+          "name": "number",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "integer"
+          }
+        }
+      ],
+      "delete": {
+        "summary": "Удалить предложение и его голоса",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Предложение удалено"
+          },
+          "403": {
+            "description": "Только для организатора"
+          },
+          "404": {
+            "description": "Предложение не найдено"
+          }
+        }
       }
     }
   },

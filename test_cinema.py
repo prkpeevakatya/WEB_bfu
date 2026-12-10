@@ -6,10 +6,10 @@ from unittest.mock import Mock
 from werkzeug.exceptions import UnprocessableEntity
 
 from app import app
-from database import migrate
+from database import migrate, get_db
 from service import FilmService
 
-FILM = {"title": "Солярис", "director": "А. Тарковский", "seats": 2}
+FILM = {"title": "Солярис", "director": "А. Тарковский", "seats": 2, "show_date": "2099-05-01"}
 
 
 class RulesTest(unittest.TestCase):
@@ -38,6 +38,8 @@ class ApiTest(unittest.TestCase):
             migrate()
         self.client = app.test_client()
         self.owner = self.account("organizer")
+        with app.app_context(), get_db() as db:
+            db.execute("INSERT INTO organizer SELECT 1,id FROM users WHERE username='organizer'")
         self.client.environ_base["HTTP_AUTHORIZATION"] = self.owner["Authorization"]
 
     def account(self, name):
@@ -95,6 +97,37 @@ class ApiTest(unittest.TestCase):
         self.assertEqual(self.client.delete(url).status_code, 409)
         self.assertEqual(self.client.delete(path, headers=winner).status_code, 204)
         self.assertEqual(self.client.post(url + "/bookings", headers=other).status_code, 201)
+
+    def test_suggestions_and_permissions(self):
+        proposer = self.account("proposer")
+        voter = self.account("voter")
+        self.assertEqual(self.client.post("/films", headers=proposer, json=FILM).status_code, 403)
+        response = self.client.post("/suggestions", headers=proposer, json={"title": "Солярис"})
+        self.assertEqual(response.status_code, 201)
+        url = f"/suggestions/{response.json['id']}/vote"
+        self.assertEqual(self.client.post(url, headers=proposer).status_code, 403)
+        self.assertEqual(self.client.post(url, headers=voter).status_code, 204)
+        self.assertEqual(self.client.post(url, headers=voter).status_code, 409)
+        row = self.client.get("/suggestions", headers=voter).json[0]
+        self.assertEqual((row["votes"], row["voted"]), (1, 1))
+
+    def test_booking_dates(self):
+        from datetime import datetime, timedelta
+        from zoneinfo import ZoneInfo
+
+        today = datetime.now(ZoneInfo("Europe/Kaliningrad")).date()
+        viewer = self.account("date_viewer")
+        for day in (today - timedelta(days=1), today, today + timedelta(days=1), None):
+            with self.subTest(day=day):
+                number = self.client.post("/films", json=FILM).json["id"]
+                with app.app_context(), get_db() as db:
+                    db.execute("UPDATE films SET show_date=? WHERE id=?",
+                               (day.isoformat() if day else None, number))
+                ended = day is not None and day < today
+                card = next(f for f in self.client.get("/films").json if f["id"] == number)
+                self.assertEqual(card["finished"], ended)
+                reply = self.client.post(f"/films/{number}/bookings", headers=viewer)
+                self.assertEqual(reply.status_code, 409 if ended else 201)
 
     def test_cors(self):
         for origin, expected in [("https://localhost:18443", True), ("https://example.org", False)]:

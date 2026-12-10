@@ -1,25 +1,403 @@
 <!doctype html>
 <html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Студенческий киноклуб</title>
-<style>body{margin:8vh auto;padding:0 1.5rem;max-width:44rem;background:#fff9eb;color:#282333;font:1.15rem/1.6 system-ui}h1{font: bold clamp(2.4rem,8vw,4.5rem)/1 Georgia}a{color:#8f233a}li{margin:1rem 0}footer{margin-top:3rem}</style>
-<main><h1>Студенческий киноклуб</h1><h2>Кинопоказы</h2><p id="status">Загрузка расписания…</p><ul id="films"></ul></main>
+<style>body{margin:8vh auto;padding:0 1.5rem;max-width:44rem;background:#fff9eb;color:#282333;font:1.15rem/1.6 system-ui}h1{font: bold clamp(2.4rem,8vw,4.5rem)/1 Georgia}a{color:#8f233a}li{margin:1rem 0}footer{margin-top:3rem}form{padding:1rem 1.4rem;background:#fffdf6;border:1px solid #d5c6ae;border-radius:.5rem}form h2{margin:.2rem 0}label{display:block;margin:.7rem 0}input{display:block;box-sizing:border-box;width:min(100%,22rem);padding:.5rem;font:inherit}button{font:inherit;cursor:pointer;padding:.35rem .7rem;margin:.25rem .25rem .25rem 0}#submit-auth{background:#812238;color:white;border:1px solid #812238;border-radius:.25rem}#message:empty{display:none}#view-switch{border-bottom:1px solid #d5c6ae;padding-bottom:.5rem}#view-switch button[aria-pressed=true],.date-button{background:#812238;color:white;border:1px solid #812238;border-radius:.3rem}.date-panel{margin:.5rem 0}.date-panel form{margin:.4rem 0}</style>
+<main><h1>Студенческий киноклуб</h1>
+<section aria-label="Аккаунт зрителя">
+  <p id="account" hidden><strong id="viewer"></strong> · <button id="logout" type="button">Выйти</button></p>
+  <form id="auth" hidden>
+    <h2 id="heading">Вход</h2>
+    <label>Логин <input name="username" autocomplete="username" minlength="3" maxlength="40" required></label>
+    <label>Пароль <input name="password" type="password" autocomplete="current-password" minlength="8" maxlength="128" required></label>
+    <button id="submit-auth">Войти</button>
+    <button id="switch-mode" type="button">Зарегистрироваться</button>
+  </form>
+  <p id="message" role="status"></p>
+</section>
+<nav id="view-switch" aria-label="Разделы киноклуба" hidden>
+  <button type="button" id="poster-button" aria-controls="poster" aria-pressed="true">Афиша</button>
+  <button type="button" id="tickets-button" aria-controls="tickets" aria-pressed="false">Мои брони</button>
+</nav>
+<section id="tickets" hidden><h2>Мои брони</h2><p id="tickets-state" role="status"></p><ul id="ticket-list"></ul></section>
+<section id="poster"><h2>Кинопоказы</h2><p id="status">Загрузка расписания…</p><ul id="films"></ul><p id="ticket-status" role="status"></p>
+<form id="screening" hidden>
+  <h2>Добавить показ</h2>
+  <label>Название фильма <input name="title" maxlength="160" required></label>
+  <label>Режиссёр <input name="director" maxlength="160" required></label>
+  <label>Дата показа (необязательно) <input type="date" name="show_date"></label>
+  <label>Мест в зале <input type="number" name="seats" min="1" max="100" required></label>
+  <button>Добавить в афишу</button>
+  <button type="button" id="cancel-preparation" hidden>Отменить подготовку</button>
+</form>
+<h2>Предложения зрителей</h2>
+<form id="idea" hidden>
+  <label>Название фильма <input name="title" maxlength="160" required></label>
+  <button>Предложить фильм</button>
+</form>
+<p id="idea-status" role="status"></p><ul id="suggestions"></ul></section></main>
 <footer><a href="/openapi.json">Описание API</a></footer>
 <script>
-async function loadFilms() {
-  const status = document.getElementById('status');
+let scheduleVersion = 0;
+async function updateMinimum(input) {
   try {
-    const response = await fetch('/films');
-    if (!response.ok) throw new Error();
-    const films = await response.json();
+    const limit = await authRequest('/schedule-limit');
+    input.min = limit.minimum;
+    input.title = 'Ближайшая доступная дата: ' + limit.minimum.split('-').reverse().join('.');
+  } catch {
+    // При сохранении сервер также проверяет срок.
+  }
+}
+
+function dateEditor(film) {
+  const panel = document.createElement('div');
+  panel.className = 'date-panel';
+  const label = document.createElement('button');
+  label.type = 'button';
+  label.className = 'date-button';
+  label.textContent = film.show_date ? 'Изменить дату' : 'Назначить дату';
+  const form = document.createElement('form');
+  const input = document.createElement('input');
+  input.type = 'date';
+  input.required = true;
+  input.setAttribute('aria-label', 'Новая дата показа');
+  input.value = film.show_date || '';
+  form.hidden = true;
+  form.id = 'edit-date-' + film.id;
+  label.setAttribute('aria-controls', form.id);
+  label.setAttribute('aria-expanded', 'false');
+  function toggleEditor(open) {
+    form.hidden = !open;
+    label.setAttribute('aria-expanded', String(open));
+    if (open) {
+      updateMinimum(input);
+      input.focus();
+    } else {
+      input.value = film.show_date || '';
+      notice.textContent = '';
+      label.focus();
+    }
+  }
+  label.onclick = () => toggleEditor(form.hidden);
+  const cancel = document.createElement('button');
+  cancel.type = 'button';
+  cancel.textContent = 'Отмена';
+  cancel.onclick = () => toggleEditor(false);
+  const save = document.createElement('button');
+  save.textContent = 'Сохранить дату';
+  const notice = document.createElement('p');
+  notice.setAttribute('role', 'status');
+  form.append(input, save, cancel, notice);
+  form.onsubmit = async event => {
+    event.preventDefault();
+    save.disabled = true;
+    try {
+      await authRequest('/films/' + film.id + '/date', {
+        method: 'PUT', headers: {...sessionHeaders(), 'Content-Type': 'application/json'},
+        body: JSON.stringify({show_date: input.value})
+      });
+      await loadFilms();
+    } catch (error) {
+      notice.textContent = error.message;
+    } finally {
+      save.disabled = false;
+    }
+  };
+  panel.append(label, form);
+  return panel;
+}
+
+async function loadFilms() {
+  const version = ++scheduleVersion;
+  const status = document.getElementById('status');
+  const list = document.getElementById('films');
+  list.replaceChildren();
+  try {
+    const [films, bookings] = await Promise.all([
+      authRequest('/films'),
+      viewer && !viewer.is_organizer ? authRequest('/me/bookings', {headers: sessionHeaders()}) : []
+    ]);
+    if (version !== scheduleVersion) return;
+    const ticketList = document.querySelector('#ticket-list');
+    ticketList.replaceChildren();
+    for (const ticket of bookings) {
+      const row = document.createElement('li');
+      const date = ticket.show_date ? ticket.show_date.split('-').reverse().join('.') : 'Дата уточняется';
+      row.textContent = 'Бронь №' + ticket.id + ' · ' + ticket.title + ' · ' + ticket.director
+        + ' · ' + (ticket.date_changed ? 'Внимание! Дата изменена. ' : '') + date;
+      ticketList.append(row);
+    }
+    document.querySelector('#tickets-state').textContent = bookings.length ? '' : 'У вас пока нет броней.';
     status.textContent = films.length ? '' : 'Показы пока не запланированы.';
     for (const film of films) {
       const row = document.createElement('li');
-      row.textContent = film.title + ' · ' + film.director + ' · мест в зале: ' + film.seats;
-      document.getElementById('films').append(row);
+      const date = film.show_date ? film.show_date.split('-').reverse().join('.') : 'Дата уточняется';
+      row.textContent = film.title + ' · ' + film.director + ' · ' + (film.date_changed ? 'Внимание! Дата изменена. ' : '') + date
+        + (film.finished ? ' · Показ завершён ' : ' · свободных мест: ' + film.available + ' из ' + film.seats + ' ');
+      const ticket = bookings.find(b => b.film_id === film.id);
+      if (viewer && !viewer.is_organizer && (ticket || (!film.finished && film.available > 0))) {
+        const button = document.createElement('button');
+        button.textContent = ticket ? 'Отменить бронь №' + ticket.id : 'Забронировать билет';
+        button.onclick = async () => {
+          button.disabled = true;
+          let notice;
+          try {
+            if (ticket) {
+              await authRequest('/me/bookings/' + ticket.id, {method: 'DELETE', headers: sessionHeaders()});
+              notice = 'Бронь отменена.';
+            } else {
+              const result = await authRequest('/films/' + film.id + '/bookings', {
+                method: 'POST', headers: sessionHeaders()
+              });
+              notice = 'Билет забронирован. Номер брони: ' + result.id;
+            }
+          } catch (error) {
+            notice = error.message;
+          }
+          if (version !== scheduleVersion) return;
+          await loadFilms();
+          document.getElementById('ticket-status').textContent = notice;
+        };
+        row.append(button);
+      }
+      if (viewer?.is_organizer) row.append(dateEditor(film));
+      list.append(row);
     }
-  } catch {
-    status.textContent = 'Не удалось загрузить расписание.';
+  } catch (error) {
+    if (version === scheduleVersion) {
+      status.textContent = 'Не удалось загрузить расписание. ' + error.message;
+      document.querySelector('#tickets-state').textContent = 'Не удалось загрузить брони. ' + error.message;
+    }
   }
 }
-loadFilms();
+const form = document.querySelector('#auth');
+const account = document.querySelector('#account');
+const message = document.querySelector('#message');
+const switchMode = document.querySelector('#switch-mode');
+const logout = document.querySelector('#logout');
+const submit = document.querySelector('#submit-auth');
+const sessionKey = 'cinemaSession';
+let registering = false;
+
+function setMode(register) {
+  registering = register;
+  document.querySelector('#heading').textContent = register ? 'Регистрация' : 'Вход';
+  submit.textContent = register ? 'Создать аккаунт' : 'Войти';
+  switchMode.textContent = register ? 'Уже есть аккаунт? Войти' : 'Зарегистрироваться';
+  form.elements.password.autocomplete = register ? 'new-password' : 'current-password';
+  form.elements.password.value = '';
+  message.textContent = '';
+}
+
+function selectView(tickets) {
+  document.querySelector('#poster').hidden = tickets;
+  document.querySelector('#tickets').hidden = !tickets;
+  document.querySelector('#poster-button').setAttribute('aria-pressed', String(!tickets));
+  document.querySelector('#tickets-button').setAttribute('aria-pressed', String(tickets));
+}
+document.querySelector('#poster-button').onclick = () => { selectView(false); loadFilms(); };
+document.querySelector('#tickets-button').onclick = () => { selectView(true); loadFilms(); };
+
+function showAccount(profile) {
+  const name = profile?.username;
+  viewer = profile;
+  document.querySelector('#view-switch').hidden = !profile || Boolean(profile.is_organizer);
+  document.querySelector('#ticket-list').replaceChildren();
+  document.querySelector('#tickets-state').textContent = '';
+  selectView(false);
+  document.getElementById("ticket-status").textContent = "";
+  loadFilms();
+  if (!profile?.is_organizer) screening.reset();
+  screening.hidden = !profile?.is_organizer;
+  idea.hidden = !profile || Boolean(profile.is_organizer);
+  refreshSuggestions();
+  account.hidden = !name;
+  form.hidden = Boolean(name);
+  document.querySelector('#viewer').textContent = name || '';
+}
+
+async function authRequest(path, options) {
+  const response = await fetch(path, options);
+  if (!response.ok) {
+    const data = await response.json().catch(() => ({}));
+    const error = new Error(data.error || 'Ошибка сервера. Попробуйте ещё раз.');
+    error.status = response.status;
+    throw error;
+  }
+  return response.status === 204 ? null : response.json();
+}
+
+switchMode.onclick = () => setMode(!registering);
+form.onsubmit = async event => {
+  event.preventDefault();
+  submit.disabled = switchMode.disabled = true;
+  message.textContent = '';
+  const username = form.elements.username.value;
+  const options = {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({username, password: form.elements.password.value})
+  };
+  try {
+    if (registering) {
+      await authRequest('/register', options);
+      setMode(false);
+      message.textContent = 'Аккаунт создан. Введите пароль, чтобы войти.';
+      form.elements.password.focus();
+    } else {
+      const session = await authRequest('/login', options);
+      sessionStorage.setItem(sessionKey, session.token);
+      form.reset();
+      await restoreAccount();
+    }
+  } catch (error) {
+    message.textContent = error.status ? error.message : 'Не удалось связаться с сервером.';
+  } finally {
+    submit.disabled = switchMode.disabled = false;
+  }
+};
+
+function sessionHeaders() {
+  return {Authorization: 'Bearer ' + sessionStorage.getItem(sessionKey)};
+}
+
+logout.onclick = async () => {
+  logout.disabled = true;
+  try {
+    await authRequest('/logout', {method: 'POST', headers: sessionHeaders()});
+  } catch (error) {
+    if (error.status !== 401) {
+      message.textContent = 'Не удалось выйти. Попробуйте ещё раз.';
+      return;
+    }
+  } finally {
+    logout.disabled = false;
+  }
+  sessionStorage.removeItem(sessionKey);
+  setMode(false);
+  showAccount(null);
+  message.textContent = 'Вы вышли из аккаунта.';
+};
+
+async function restoreAccount() {
+  if (sessionStorage.getItem(sessionKey)) {
+    try {
+      const profile = await authRequest('/me', {headers: sessionHeaders()});
+      showAccount(profile);
+      return;
+    } catch (error) {
+      if (error.status === 401) sessionStorage.removeItem(sessionKey);
+      message.textContent = error.status === 401 ? 'Сеанс истёк. Войдите снова.' : 'Не удалось проверить сеанс.';
+    }
+  }
+  showAccount(null);
+}
+const screening = document.querySelector('#screening');
+const cancelPreparation = document.querySelector('#cancel-preparation');
+let selectedSuggestion = null;
+
+screening.onreset = () => {
+  selectedSuggestion = null;
+  cancelPreparation.hidden = true;
+};
+
+cancelPreparation.onclick = () => {
+  const previous = selectedSuggestion;
+  screening.reset();
+  previous?.focus();
+  feedback.textContent = 'Подготовка показа отменена.';
+};
+
+const idea = document.querySelector('#idea');
+const feedback = document.querySelector('#idea-status');
+let viewer = null;
+let revision = 0;
+
+async function refreshSuggestions() {
+  const requestId = ++revision;
+  const list = document.querySelector('#suggestions');
+  list.replaceChildren();
+  try {
+    const rows = await authRequest('/suggestions', {headers: viewer ? sessionHeaders() : {}});
+    if (requestId !== revision) return;
+    feedback.textContent = rows.length ? '' : 'Предложений пока нет.';
+    for (const row of rows) {
+      const item = document.createElement('li');
+      item.textContent = row.title + ' · ' + row.author + ' · голосов: ' + row.votes + ' ';
+      if (viewer?.is_organizer) {
+        const pick = document.createElement('button');
+        pick.textContent = 'Подготовить показ';
+        pick.onclick = () => {
+          if (cancelPreparation.disabled) return;
+          screening.reset();
+          selectedSuggestion = pick;
+          cancelPreparation.hidden = false;
+          screening.elements.title.value = row.title;
+          screening.elements.director.focus();
+        };
+        const remove = document.createElement('button');
+        remove.textContent = 'Удалить предложение';
+        remove.onclick = async () => {
+          if (!window.confirm('Удалить предложение «' + row.title + '» вместе с голосами?')) return;
+          remove.disabled = true;
+          try {
+            await authRequest('/suggestions/' + row.id, {method: 'DELETE', headers: sessionHeaders()});
+            if (selectedSuggestion === pick) screening.reset();
+            await refreshSuggestions();
+          } catch (error) {
+            feedback.textContent = error.message;
+            remove.disabled = false;
+          }
+        };
+        item.append(pick, remove);
+      } else if (viewer && row.author_id !== viewer.id) {
+        const vote = document.createElement('button');
+        vote.textContent = row.voted ? 'Голос учтён' : 'Проголосовать';
+        vote.disabled = Boolean(row.voted);
+        vote.onclick = async () => {
+          vote.disabled = true;
+          try {
+            await authRequest('/suggestions/' + row.id + '/vote', {method:'POST', headers:sessionHeaders()});
+            await refreshSuggestions();
+          } catch (error) {
+            feedback.textContent = error.message;
+            vote.disabled = false;
+          }
+        };
+        item.append(vote);
+      }
+      list.append(item);
+    }
+  } catch (error) {
+    if (requestId === revision) feedback.textContent = error.message;
+  }
+}
+
+async function submitFilm(event) {
+  event.preventDefault();
+  const target = event.currentTarget;
+  const data = Object.fromEntries(new FormData(target));
+  const isShow = target === screening;
+  if (isShow) data.seats = Number(data.seats);
+  if (isShow) cancelPreparation.disabled = true;
+  const button = target.querySelector('button');
+  button.disabled = true;
+  try {
+    await authRequest(isShow ? '/films' : '/suggestions', {
+      method:'POST', headers:{...sessionHeaders(), 'Content-Type':'application/json'},
+      body:JSON.stringify(data)
+    });
+    target.reset();
+    if (isShow) await loadFilms();
+    else await refreshSuggestions();
+    feedback.textContent = isShow ? 'Показ добавлен в афишу.' : 'Фильм предложен.';
+  } catch (error) {
+    feedback.textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
+}
+updateMinimum(screening.elements.show_date);
+screening.elements.show_date.onfocus = () => updateMinimum(screening.elements.show_date);
+idea.onsubmit = screening.onsubmit = submitFilm;
+restoreAccount();
 </script></html>
